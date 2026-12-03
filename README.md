@@ -38,6 +38,8 @@ Run `python -m unittest -v` for the local regression tests. Those use the suppli
 
 With the articles loaded, run `python -m uvicorn app:app` and open `http://127.0.0.1:8000`. Under `POST /api/answer`, click **Try it out**, enter a question, and click **Execute** to see the answer and citations.
 
+For a Vercel demo, set server-side `OPENAI_API_KEY`, `DATABASE_URL` and `DEMO_ACCESS_TOKEN` variables. In `/docs`, use **Authorize** to enter the demo token, then run `POST /api/answer`.
+
 ## How it works
 
 ```text
