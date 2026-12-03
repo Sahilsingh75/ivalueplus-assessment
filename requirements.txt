@@ -1,0 +1,7 @@
+openai>=1.75,<3
+psycopg[binary]>=3.2,<4
+python-dotenv>=1,<2
+PyYAML>=6.0.2,<7
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+

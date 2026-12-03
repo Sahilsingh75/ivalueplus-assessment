@@ -1,0 +1,22 @@
+name: ivalueplus-assessment
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: vectra_kb
+      POSTGRES_USER: vectra
+      POSTGRES_PASSWORD: vectra_local
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - kb_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vectra -d vectra_kb"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  kb_db:
+
