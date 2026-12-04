@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Vectra IT Help Desk</title>
+    <link rel="stylesheet" href="/demo-assets/demo.css">
+    <script src="/demo-assets/demo.js" defer></script>
+  </head>
+  <body>
+    <main class="help-desk">
+      <header class="page-heading">
+        <h1>Vectra IT Help Desk</h1>
+        <p>Get answers from the Vectra IT knowledge base.</p>
+      </header>
+
+      <form id="question-form" class="panel" action="/api/answer" method="post">
+        <label for="question">What do you need help with?</label>
+        <textarea id="question" rows="4" required maxlength="2000"></textarea>
+
+        <div class="examples" role="group" aria-labelledby="example-label">
+          <span id="example-label">Try an example</span>
+          <button type="button" data-question="What VPN server address should I use when working from home?">VPN address</button>
+          <button type="button" data-question="What is the resolution target for a P2 ticket?">P2 ticket timing</button>
+          <button type="button" data-question="How do I get a parking pass for the Gurugram office?">Parking pass</button>
+        </div>
+
+        <div class="form-actions">
+          <button id="submit-question" class="primary" type="submit">Ask the help desk</button>
+          <span id="answer-status" role="status"></span>
+        </div>
+      </form>
+
+      <p id="answer-error" class="error" role="alert" hidden></p>
+
+      <section id="answer-result" class="panel answer" aria-labelledby="answer-heading" tabindex="-1" hidden>
+        <h2 id="answer-heading">Answer</h2>
+        <p id="answer-text"></p>
+        <div id="answer-sources" class="sources" hidden>
+          <h3>Source articles</h3>
+          <ul id="answer-citations" aria-label="Knowledge base article IDs"></ul>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

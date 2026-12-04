@@ -33,10 +33,20 @@ class WebDemoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("private provider detail", response.text)
 
-    async def test_root_leads_to_the_browser_demo(self):
+    async def test_root_opens_the_question_page_directly(self):
         response = await self.browser.get("/", follow_redirects=False)
-        self.assertEqual(response.status_code, 307)
-        self.assertEqual(response.headers["location"], "/docs")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("<form", response.text)
+        self.assertIn("/demo-assets/demo.js", response.text)
+        self.assertEqual(response.headers["referrer-policy"], "no-referrer")
+        self.assertIn("connect-src 'self'", response.headers["content-security-policy"])
+
+    async def test_browser_demo_assets_are_served(self):
+        for path in ("/demo-assets/demo.css", "/demo-assets/demo.js"):
+            with self.subTest(path=path):
+                response = await self.browser.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.content)
 
     async def test_hosted_demo_blocks_requests_without_the_correct_token(self):
         with patch.dict("os.environ", {"VERCEL": "1", "DEMO_ACCESS_TOKEN": "demo-test-token"}, clear=True):

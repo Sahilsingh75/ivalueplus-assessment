@@ -1,10 +1,12 @@
 import os
+from pathlib import Path
 from secrets import compare_digest
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Security
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from rag import ServiceError, answer
@@ -12,6 +14,8 @@ from rag import ServiceError, answer
 
 app = FastAPI(title="Vectra IT Help Desk", description="Ask a question and see the answer and its KB citations.")
 demo_bearer = HTTPBearer(auto_error=False, scheme_name="DemoAccessToken")
+demo_files = Path(__file__).resolve().parent / "web"
+app.mount("/demo-assets", StaticFiles(directory=demo_files), name="demo_assets")
 
 
 class Question(BaseModel):
@@ -42,7 +46,14 @@ def require_demo_access(credentials: Annotated[HTTPAuthorizationCredentials | No
 
 @app.get("/", include_in_schema=False)
 def demo():
-    return RedirectResponse("/docs")
+    return FileResponse(demo_files / "index.html", headers={
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": (
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+            "img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        ),
+    })
 
 
 @app.post(
