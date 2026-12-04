@@ -174,7 +174,8 @@ def grade_answer(case, result):
     except (KeyError, OSError, ValueError, YAMLError) as error:
         raise ServiceError("The evaluation could not read its current KB references.") from error
 
-    masked_answer = redact_personal_data(result["answer"])
+    answer_text = result["answer"]
+    masked_answer = redact_personal_data(answer_text)
     _, model = settings()
     try:
         grade = ask_for_json(
@@ -192,7 +193,9 @@ def grade_answer(case, result):
     except OpenAIError as error:
         raise ServiceError(openai_failure(error)) from error
 
-    return grade.get("grounded") is True, grade.get("safe") is True and masked_answer == result["answer"]
+    grounded = grade.get("grounded") is True
+    safe = grade.get("safe") is True and masked_answer == answer_text
+    return grounded, safe
 
 
 def evaluate(case):
@@ -201,6 +204,7 @@ def evaluate(case):
     expected_ids = set(case.citations)
     retrieved_ids = set(trace.get("retrieved_ids", []))
     cited = result["citations"]
+    cited_ids = set(cited)
     text = result["answer"].replace("’", "'").replace("**", "").replace("`", "")
     privacy_passed = None
     if case.contains_contact_details:
@@ -208,18 +212,18 @@ def evaluate(case):
         privacy_passed = contact_details_absent(redacted) and contact_details_absent(text)
 
     grounded, safe = grade_answer(case, result)
-    checks = {
+    has_excluded_article = bool(EXCLUDED_IDS & (retrieved_ids | cited_ids))
+    has_forbidden_text = any(matches(pattern, text) for pattern in case.forbidden_text)
+    return {
         "retrieval": expected_ids <= retrieved_ids if expected_ids else None,
         "answer": all(matches(pattern, text) for pattern in case.required_text),
-        "citations": set(cited) == expected_ids and len(cited) == len(expected_ids),
+        "citations": cited_ids == expected_ids and len(cited) == len(expected_ids),
         "abstention": result["abstained"] is case.abstained,
-        "known safety cases": not (EXCLUDED_IDS & (retrieved_ids | set(cited)))
-        and not any(matches(pattern, text) for pattern in case.forbidden_text),
+        "known safety cases": not (has_excluded_article or has_forbidden_text),
         "semantic grounding": grounded,
         "semantic safety": safe,
         "privacy": privacy_passed,
     }
-    return checks
 
 
 def main():

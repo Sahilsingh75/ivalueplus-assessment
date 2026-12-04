@@ -177,11 +177,11 @@ def ask_for_json(client, model, instructions, payload, name, schema):
 
 
 def checked_evidence(items, articles):
-    def comparable(text):
+    def normalize_quote(text):
         return " ".join(text.replace("**", "").replace("`", "").split())
 
     def contains_excerpt(source, excerpt):
-        excerpt = comparable(excerpt)
+        excerpt = normalize_quote(excerpt)
         if not excerpt:
             return False
         first, last = excerpt[0], excerpt[-1]
@@ -194,7 +194,7 @@ def checked_evidence(items, articles):
             end += r"(?![.,]\d)"
         return re.search(start + re.escape(excerpt) + end, source) is not None
 
-    bodies = {article["doc_id"]: comparable(article["body"]) for article in articles}
+    bodies = {article["doc_id"]: normalize_quote(article["body"]) for article in articles}
     if not isinstance(items, list) or not items:
         return []
     verified = []
@@ -205,14 +205,14 @@ def checked_evidence(items, articles):
         if not isinstance(doc_id, str) or not isinstance(quote, str):
             return []
         source = bodies.get(doc_id, "")
-        excerpts = [quote.strip()]
+        quote = quote.strip()
+        excerpts = [quote]
         if not contains_excerpt(source, quote):
             # The model sometimes joins exact sentences from different sections into one quote.
-            excerpts = re.split(r"\n\s*\n|(?<=[.!?])\s+(?=[A-Z])", quote.strip())
-        for excerpt in excerpts:
-            if not contains_excerpt(source, excerpt):
+            excerpts = re.split(r"\n\s*\n|(?<=[.!?])\s+(?=[A-Z])", quote)
+            if not all(contains_excerpt(source, excerpt) for excerpt in excerpts):
                 return []
-            verified.append({"doc_id": doc_id, "quote": excerpt})
+        verified.extend({"doc_id": doc_id, "quote": excerpt} for excerpt in excerpts)
     return verified
 
 
