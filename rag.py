@@ -180,6 +180,20 @@ def checked_evidence(items, articles):
     def comparable(text):
         return " ".join(text.replace("**", "").replace("`", "").split())
 
+    def contains_excerpt(source, excerpt):
+        excerpt = comparable(excerpt)
+        if not excerpt:
+            return False
+        first, last = excerpt[0], excerpt[-1]
+        start = r"\b" if first.isalnum() or first == "_" else ""
+        end = r"\b" if last.isalnum() or last == "_" else ""
+        # Word boundaries alone would still match part of a decimal or grouped number.
+        if first.isdecimal():
+            start += r"(?<!\d[.,])"
+        if last.isdecimal():
+            end += r"(?![.,]\d)"
+        return re.search(start + re.escape(excerpt) + end, source) is not None
+
     bodies = {article["doc_id"]: comparable(article["body"]) for article in articles}
     if not isinstance(items, list) or not items:
         return []
@@ -192,12 +206,11 @@ def checked_evidence(items, articles):
             return []
         source = bodies.get(doc_id, "")
         excerpts = [quote.strip()]
-        if comparable(quote) not in source:
+        if not contains_excerpt(source, quote):
             # The model sometimes joins exact sentences from different sections into one quote.
             excerpts = re.split(r"\n\s*\n|(?<=[.!?])\s+(?=[A-Z])", quote.strip())
         for excerpt in excerpts:
-            normalized = comparable(excerpt)
-            if not normalized or normalized not in source:
+            if not contains_excerpt(source, excerpt):
                 return []
             verified.append({"doc_id": doc_id, "quote": excerpt})
     return verified

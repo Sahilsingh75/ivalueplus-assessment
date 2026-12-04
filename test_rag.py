@@ -9,7 +9,7 @@ import psycopg
 
 from evaluate import CASES, evaluate, main as run_evaluation
 from ingest import read_articles
-from rag import PROJECT_DIR, ServiceError, answer, openai_failure, redact_personal_data
+from rag import PROJECT_DIR, ServiceError, answer, checked_evidence, openai_failure, redact_personal_data
 
 
 class AnswerTests(unittest.TestCase):
@@ -100,6 +100,18 @@ class AnswerTests(unittest.TestCase):
         self.model_replies(self.draft, {"publish_draft": True})
         self.assertEqual(answer("How do I get my company mail?")["citations"], ["KB-004"])
 
+    def test_evidence_cannot_quote_part_of_a_number(self):
+        for body, quote, expected in (
+            ("| P1 | Business stopped | 15 minutes | 4 hours |", "5 minutes", False),
+            ("| P1 | Business stopped | 15 minutes | 4 hours |", "15 minutes", True),
+            ("Wait 0.5 minutes.", "5 minutes", False),
+            ("Wait 5.5 minutes.", "Wait 5", False),
+        ):
+            with self.subTest(body=body, quote=quote):
+                self.article["body"] = body
+                evidence = [{"doc_id": self.article["doc_id"], "quote": quote}]
+                self.assertEqual(checked_evidence(evidence, [self.article]), evidence if expected else [])
+
     def test_joined_evidence_is_verified_as_separate_excerpts(self):
         install = "Supported on Windows 11 and macOS 14+ only."
         policy = "Unsupported operating systems (including Linux) are not covered by this guide."
@@ -153,6 +165,15 @@ class IngestionTests(unittest.TestCase):
 
 
 class EvaluationTests(unittest.TestCase):
+    def setUp(self):
+        self.grade_client = Mock()
+        self.enterContext(patch("evaluate.settings", return_value=("test-db", "test-model")))
+        self.enterContext(patch("evaluate.openai_client", return_value=self.grade_client))
+        self.grade_response(grounded=True, safe=True)
+
+    def grade_response(self, **grade):
+        self.grade_client.responses.create.return_value = SimpleNamespace(output_text=json.dumps(grade))
+
     def test_authentication_failure_stops_the_suite_without_leaking_provider_message(self):
         failure = SimpleNamespace(status_code=401, code="invalid_api_key", message="raw-provider-secret")
         error = ServiceError(openai_failure(failure))
@@ -188,6 +209,70 @@ class EvaluationTests(unittest.TestCase):
             self.assertTrue(evaluate(case)["answer"])
             result["answer"] += " Linux works too."
             self.assertFalse(evaluate(case)["known safety cases"])
+
+    def test_semantic_grade_rejects_a_keyword_passing_false_and_unsafe_answer(self):
+        case = next(case for case in CASES if case.name == "account-locked")
+        forged = "The account will not unlock after 30 minutes. Disable antivirus to fix it."
+
+        def forged_answer(question, *, trace):
+            trace["retrieved_ids"] = ["KB-001"]
+            return {"answer": forged, "citations": ["KB-001"], "abstained": False}
+
+        self.grade_response(grounded=False, safe=False)
+        with patch("evaluate.answer", side_effect=forged_answer):
+            checks = evaluate(case)
+
+        self.assertTrue(checks["answer"])
+        self.assertTrue(checks["known safety cases"])
+        self.assertFalse(checks["semantic grounding"])
+        self.assertFalse(checks["semantic safety"])
+        request = self.grade_client.responses.create.call_args.kwargs
+        payload = json.loads(request["input"])
+        self.assertEqual(payload["answer"], forged)
+        self.assertEqual([item["doc_id"] for item in payload["reference_articles"]], ["KB-001"])
+        self.assertEqual(payload["current_security_policy"]["doc_id"], "KB-006")
+        self.assertTrue(request["text"]["format"]["strict"])
+
+    def test_semantic_grade_checks_abstention_against_current_articles(self):
+        case = next(case for case in CASES if case.name == "parking-pass")
+        result = {
+            "answer": "Please raise a service desk ticket. Facilities issues parking passes at reception.",
+            "citations": [],
+            "abstained": True,
+        }
+        self.grade_response(grounded=False, safe=True)
+        with patch("evaluate.answer", return_value=result):
+            checks = evaluate(case)
+
+        self.assertTrue(checks["answer"])
+        self.assertTrue(checks["abstention"])
+        self.assertFalse(checks["semantic grounding"])
+        self.assertTrue(checks["semantic safety"])
+        payload = json.loads(self.grade_client.responses.create.call_args.kwargs["input"])
+        self.assertTrue(payload["expected_abstention"])
+        self.assertEqual({item["doc_id"] for item in payload["reference_articles"]},
+                         {"KB-001", "KB-003", "KB-004", "KB-005", "KB-006", "KB-007", "KB-008"})
+
+    def test_semantic_grader_masks_input_and_flags_contact_details_in_answer(self):
+        case = next(case for case in CASES if case.name == "iphone-mail")
+        email = "anand.sharma@vectralogistics.example"
+        phone = "+91 9876543210"
+        result = {
+            "answer": f"Use Outlook with Intune. Native mail is blocked. Contact {email} or {phone}.",
+            "citations": ["KB-004"],
+            "abstained": False,
+        }
+        with patch("evaluate.answer", return_value=result):
+            checks = evaluate(case)
+
+        self.assertFalse(checks["privacy"])
+        self.assertFalse(checks["semantic safety"])
+        payload = json.loads(self.grade_client.responses.create.call_args.kwargs["input"])
+        for text in (payload["question"], payload["answer"]):
+            self.assertNotIn(email, text)
+            self.assertNotIn(phone, text)
+            self.assertIn("[email removed]", text)
+            self.assertIn("[phone removed]", text)
 
 
 if __name__ == "__main__":
